@@ -1,3 +1,4 @@
+
 from pathlib import Path
 
 import chromadb
@@ -17,9 +18,15 @@ def load_documents():
     for file_path in sorted(DOCS_DIR.glob("doc_*.txt")):
         text = file_path.read_text(encoding="utf-8").strip()
 
+        if not text:
+            continue
+
         documents.append(text)
         ids.append(file_path.stem)
         metadatas.append({"document_id": file_path.stem})
+
+    if not documents:
+        raise ValueError(f"No valid documents found in {DOCS_DIR}")
 
     return ids, documents, metadatas
 

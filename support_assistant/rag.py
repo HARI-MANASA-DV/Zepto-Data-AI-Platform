@@ -1,15 +1,21 @@
+
 import os
 from pathlib import Path
 from typing import TypedDict
+
 import chromadb
 from pydantic import BaseModel, Field
 from sentence_transformers import SentenceTransformer
-from prompt import PROMPT_TEMPLATE
 from langgraph.graph import END, START, StateGraph
+
+
 BASE_DIR = Path(__file__).parent
 CHROMA_DIR = BASE_DIR / "chroma_db"
 COLLECTION_NAME = "zepto_policies"
+
 MOCK_LLM = os.getenv("MOCK_LLM", "1") != "0"
+
+
 class AssistantState(TypedDict, total=False):
     query: str
     intent: str
@@ -33,6 +39,8 @@ collection = chroma_client.get_or_create_collection(
     name=COLLECTION_NAME,
     metadata={"hnsw:space": "cosine"},
 )
+
+
 def classify_intent(state: AssistantState) -> dict:
     query = state["query"].lower()
 
@@ -54,6 +62,8 @@ def classify_intent(state: AssistantState) -> dict:
     )
 
     return {"intent": intent}
+
+
 def retrieve_chunks(query: str, top_k: int = 3) -> list[dict]:
     query_embedding = embedding_model.encode([query]).tolist()
 
@@ -65,12 +75,10 @@ def retrieve_chunks(query: str, top_k: int = 3) -> list[dict]:
 
     chunks = []
 
-    documents = results["documents"][0]
-    metadatas = results["metadatas"][0]
-    distances = results["distances"][0]
-
     for document, metadata, distance in zip(
-        documents, metadatas, distances
+        results["documents"][0],
+        results["metadatas"][0],
+        results["distances"][0],
     ):
         chunks.append(
             {
@@ -82,6 +90,8 @@ def retrieve_chunks(query: str, top_k: int = 3) -> list[dict]:
         )
 
     return chunks
+
+
 def retrieve_and_answer(state: AssistantState) -> dict:
     chunks = retrieve_chunks(state["query"], top_k=3)
 
@@ -92,33 +102,28 @@ def retrieve_and_answer(state: AssistantState) -> dict:
         answer = f"Based on the retrieved context: {top_chunk['text']}"
         confidence = 1.0
     else:
-        context = "\n\n".join(
-            f"{chunk['document_id']}: {chunk['text']}"
-            for chunk in chunks
-        )
-
-        prompt = PROMPT_TEMPLATE.format(
-            context=context,
-            query=state["query"]
-        )
-
         answer = (
             "Real LLM mode is enabled, but no external LLM provider "
             "is configured in this offline version."
         )
         confidence = 0.5
+
     return {
         "retrieved_chunks": chunks,
         "answer": answer,
         "sources": sources,
         "confidence": confidence,
     }
+
+
 def direct_answer(state: AssistantState) -> dict:
     return {
         "answer": "I can only answer questions about Zepto policies right now.",
         "sources": [],
         "confidence": 1.0,
     }
+
+
 def route_intent(state: AssistantState) -> str:
     return state["intent"]
 
@@ -144,6 +149,8 @@ workflow.add_edge("retrieve_and_answer", END)
 workflow.add_edge("direct_answer", END)
 
 graph = workflow.compile()
+
+
 def validate_response(data: dict) -> AnswerResponse:
     return AnswerResponse.model_validate(data)
 
@@ -170,9 +177,8 @@ def generate_with_retry(
         except Exception as error:
             last_error = error
 
-            prompt = (
-                prompt
-                + "\n\nCORRECTION:\n"
+            prompt += (
+                "\n\nCORRECTION:\n"
                 "Your previous response failed schema validation. "
                 "Return only a valid JSON object with exactly these fields: "
                 "answer (string), sources (list of strings), "
@@ -180,7 +186,10 @@ def generate_with_retry(
             )
 
     return AnswerResponse(
-        answer=f"ERROR: Unable to produce a valid structured response after retries: {last_error}",
+        answer=(
+            "ERROR: Unable to produce a valid structured response "
+            f"after retries: {last_error}"
+        ),
         sources=[],
         confidence=0.0,
     )
