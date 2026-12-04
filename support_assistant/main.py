@@ -15,6 +15,7 @@ class AskRequest(BaseModel):
 
 
 @app.get("/")
+@app.head("/")
 def root():
     return {"message": "Zepto Support Assistant is running."}
 
